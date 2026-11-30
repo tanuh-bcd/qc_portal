@@ -98,7 +98,11 @@ def export(kind: str = Query("paths", pattern="^(paths|csv)$"), q: str = "", sou
                  if f.get("file_category") == "mammogram" and f.get("view") and f.get("is_latest_of_type") == "1"]
         return PlainTextResponse("\n".join(paths) + ("\n" if paths else ""), headers={"Content-Disposition": 'attachment; filename="download_list.txt"'})
     buf = io.StringIO()
-    cols = [c for c in (rows[0].keys() if rows else []) if not c.startswith("_")]
+    # Column names come from the filtered rows when there are any; a filter that matches nothing
+    # would otherwise produce a CSV with no header row at all, since there'd be no row to read
+    # keys from. Fall back to the full unfiltered dataset's columns so the header still appears.
+    sample = rows[0] if rows else (d["rows"][0] if d["rows"] else {})
+    cols = [c for c in sample.keys() if not c.startswith("_")]
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     w.writerows(rows)

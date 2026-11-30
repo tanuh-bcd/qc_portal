@@ -101,19 +101,36 @@ def load(force: bool = False) -> dict:
     with _lock:
         if not force and _cache["data"] and _cache["key"] == key and time.time() - _cache["at"] < CACHE_SECONDS:
             return _cache["data"]
-        manifest = json.loads(_read(manifest_uri)) if manifest_uri else None
-        if manifest:
-            master_uri, files_uri = manifest["master_uri"], manifest["files_uri"]
-        master_text = _read(master_uri)
-        files_text = _read(files_uri) if files_uri else ""
-        if manifest:                                         # never show a half-written or altered build
-            for name, body in (("master", master_text), ("files", files_text)):
-                if hashlib.sha256(body.encode("utf-8")).hexdigest() != manifest.get(f"{name}_sha256"):
-                    raise ValueError(f"The {name} CSV does not match its checksum in the manifest")
-        rows = list(csv.DictReader(io.StringIO(master_text)))
-        files = list(csv.DictReader(io.StringIO(files_text))) if files_uri else []
-        if manifest and (len(rows) != manifest.get("rows") or len(files) != manifest.get("files")):
-            raise ValueError("The CSV row counts do not match the manifest")
+        # The daily rebuild job (see services/prospective_build.py) writes the manifest and the two
+        # CSVs as separate GCS objects, not atomically. A read that lands between those writes would
+        # see a manifest pointing at a CSV that doesn't match it yet, so retry once after a short
+        # pause before treating it as a real failure.
+        attempts = 2 if manifest_uri else 1
+        last_err = None
+        for attempt in range(attempts):
+            try:
+                manifest = json.loads(_read(manifest_uri)) if manifest_uri else None
+                build_master_uri, build_files_uri = master_uri, files_uri
+                if manifest:
+                    build_master_uri, build_files_uri = manifest["master_uri"], manifest["files_uri"]
+                master_text = _read(build_master_uri)
+                files_text = _read(build_files_uri) if build_files_uri else ""
+                if manifest:                                     # never show a half-written or altered build
+                    for name, body in (("master", master_text), ("files", files_text)):
+                        if hashlib.sha256(body.encode("utf-8")).hexdigest() != manifest.get(f"{name}_sha256"):
+                            raise ValueError(f"The {name} CSV does not match its checksum in the manifest")
+                rows = list(csv.DictReader(io.StringIO(master_text)))
+                files = list(csv.DictReader(io.StringIO(files_text))) if build_files_uri else []
+                if manifest and (len(rows) != manifest.get("rows") or len(files) != manifest.get("files")):
+                    raise ValueError("The CSV row counts do not match the manifest")
+                master_uri, files_uri = build_master_uri, build_files_uri
+                break
+            except ValueError as exc:
+                last_err = exc
+                if attempt + 1 < attempts:
+                    time.sleep(2)
+        else:
+            raise last_err
         table = hospital_table()
         for r in rows:
             r["_tech"] = technology(r, table)
