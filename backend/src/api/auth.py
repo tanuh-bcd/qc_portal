@@ -29,7 +29,20 @@ def _decode_token(token: str, db: Session):
         if email is None:
             raise credentials_exception
 
-        user = db.query(User).filter(User.qc_email == email, User.qc_hospital_id == hospital_id).first()
+        role_row = db.query(Role).filter(Role.qc_name == role).first() if role else None
+        role_id = role_row.qc_id if role_row else None
+
+        user = None
+        if role_id is not None:
+            user = db.query(User).filter(User.qc_email == email, User.qc_hospital_id == hospital_id,
+                                         User.qc_role_id == role_id).first()
+            if not user:
+                # A person can hold the same email across hospitals (e.g. Radiologists
+                # aren't hospital-scoped); fall back to matching by email + role alone.
+                user = db.query(User).filter(User.qc_email == email, User.qc_role_id == role_id).first()
+        if not user:
+            # Older tokens, or a role that no longer resolves: last resort, same as before.
+            user = db.query(User).filter(User.qc_email == email, User.qc_hospital_id == hospital_id).first()
         if not user:
             user = db.query(User).filter(User.qc_email == email).first()
         if not user:
