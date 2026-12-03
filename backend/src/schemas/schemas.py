@@ -346,6 +346,7 @@ class RadiologistReviewCompleteResponse(BaseModel):
 
 class MammoTechReviewRequest(BaseModel):
     confirmation: Literal["yes", "no"]
+    radiologist_id: Optional[int] = None
     left: Optional[BreastFindingsUpdate] = None
     right: Optional[BreastFindingsUpdate] = None
     case_notes: Optional[str] = None

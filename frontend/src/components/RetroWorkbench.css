@@ -41,6 +41,7 @@
 .rw-callout.warn { background: #3a2230; border-color: #5c3347; color: #ffd0e2; }
 .rw-addnote { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .rw-addnote textarea, .rw-panel textarea { background: #0a1215; border: 1px solid #243c44; color: #e6f0f2; border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.rw-radiologist-select { background: #0a1215; border: 1px solid #243c44; color: #e6f0f2; border-radius: 8px; padding: 9px 10px; font: inherit; }
 .rw-addnote button { align-self: flex-end; background: #1e3840; color: #e6f0f2; border: 0; border-radius: 6px; padding: 7px 16px; font-weight: 700; cursor: pointer; }
 .rw-addnote button:disabled { opacity: .4; }
 .rw-actions { padding: 12px; border-top: 1px solid #1d3036; display: flex; flex-direction: column; gap: 8px; background: #0c161a; }
