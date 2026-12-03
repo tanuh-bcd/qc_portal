@@ -5,7 +5,7 @@ import useAttachmentImage, { prefetchAttachmentImage } from '../hooks/useAttachm
 import useAttachmentFile from '../hooks/useAttachmentFile';
 import { BIRADS_OPTIONS, BIRADS_4_SUB, DENSITY_OPTIONS } from './DoctorAssessmentForm';
 import { VIEW_TYPES, ZOOM_STEPS, EMPTY_SIDE, fmtBytes } from '../constants/caseReviewItems';
-import { apiPost, fetchSessionDetail } from '../utils/caseReviewApi';
+import { apiGet, apiPost, fetchSessionDetail } from '../utils/caseReviewApi';
 
 const MammoTechCaseViewer = ({ initialCaseItem, initialSessionDetail, assignedCases = [], onClose, readOnly = false }) => {
   const [currentCase, setCurrentCase] = useState(initialCaseItem);
@@ -23,6 +23,15 @@ const MammoTechCaseViewer = ({ initialCaseItem, initialSessionDetail, assignedCa
   const [loadingCase, setLoadingCase] = useState(false);
   const [error, setError] = useState(null);
   const [allCasesReviewed, setAllCasesReviewed] = useState(false);
+  const [radiologists, setRadiologists] = useState([]);
+  const [selectedRadiologistId, setSelectedRadiologistId] = useState('');
+
+  useEffect(() => {
+    if (readOnly) return;
+    apiGet('/api/v1/qc/mammo-tech/available-radiologists')
+      .then(list => setRadiologists(list || []))
+      .catch(() => setRadiologists([]));
+  }, [readOnly]);
 
   const zoom = ZOOM_STEPS[zoomIdx];
 
@@ -64,6 +73,7 @@ const MammoTechCaseViewer = ({ initialCaseItem, initialSessionDetail, assignedCa
     setCurrentImageIndex(0);
     setZoomIdx(0);
     setError(null);
+    setSelectedRadiologistId('');
   }, [currentSession]);
 
   useEffect(() => {
@@ -115,6 +125,7 @@ const MammoTechCaseViewer = ({ initialCaseItem, initialSessionDetail, assignedCa
     try {
       const response = await apiPost(`/api/v1/qc/mammo-tech/cases/${currentCase.case_id}/review`, {
         confirmation,
+        radiologist_id: confirmation === 'yes' && selectedRadiologistId ? Number(selectedRadiologistId) : null,
         left: { birads: leftFindings.birads || null, birads_4_sub: leftFindings.birads_4_sub || null, density: leftFindings.density || null },
         right: { birads: rightFindings.birads || null, birads_4_sub: rightFindings.birads_4_sub || null, density: rightFindings.density || null },
         case_notes: caseNotes,
@@ -314,6 +325,22 @@ const MammoTechCaseViewer = ({ initialCaseItem, initialSessionDetail, assignedCa
                     <p style={{ color: '#b6bfc0', fontSize: 13, margin: '0 0 12px' }}>
                       Are you sure you want to review this case?
                     </p>
+                    {radiologists.length > 0 && (
+                      <div style={{ marginBottom: 12 }}>
+                        <label style={styles.smallLabel}>Send to Radiologist (optional)</label>
+                        <select
+                          style={styles.select(saving)}
+                          value={selectedRadiologistId}
+                          disabled={saving}
+                          onChange={(e) => setSelectedRadiologistId(e.target.value)}
+                        >
+                          <option value="">Auto-assign</option>
+                          {radiologists.map(r => (
+                            <option key={r.id} value={r.id}>{r.full_name || r.email}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 10 }}>
                       <button style={styles.dangerBtn} disabled={saving} onClick={() => handleConfirmReview('no')}>
                         {saving ? 'Submitting…' : 'No'}

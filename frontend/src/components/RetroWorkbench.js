@@ -33,6 +33,13 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
   const [sideOpen, setSideOpen] = useState(() => { try { return localStorage.getItem('retro_side_open') !== '0'; } catch { return true; } });
   const toggleSide = (open) => { setSideOpen(open); try { localStorage.setItem('retro_side_open', open ? '1' : '0'); } catch { /* storage unavailable */ } };
   const [report, setReport] = useState(null);
+  const [radiologists, setRadiologists] = useState([]);
+  const [selectedRadiologistId, setSelectedRadiologistId] = useState('');
+
+  useEffect(() => {
+    if (isRad) return;
+    call('/available-radiologists').then(setRadiologists).catch(() => setRadiologists([]));
+  }, [isRad]);
 
   const load = useCallback(async () => {
     try { setData(await call(`/cases/${caseId}`)); } catch (e) { setError(e.message); }
@@ -69,6 +76,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
     try {
       await fn();
       setPanelText('');                       // the note was sent, so the saved draft is cleared
+      setSelectedRadiologistId('');
       toast.success(okMsg);
       onChanged && onChanged();
       if (close) onClose(); else { await load(); setPanel(null); setPanelText(''); }
@@ -77,7 +85,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
   };
 
   const submitPanel = () => {
-    if (panel === 'escalate') return run(() => call(`/cases/${caseId}/escalate`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Sent to a Radiologist', true);
+    if (panel === 'escalate') return run(() => call(`/cases/${caseId}/escalate`, { method: 'POST', body: JSON.stringify({ note: panelText, radiologist_id: selectedRadiologistId ? Number(selectedRadiologistId) : null }) }), 'Sent to a Radiologist', true);
     if (panel === 'finish') return run(() => call(`/cases/${caseId}/complete`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Segmentation finished', true);
     if (panel === 'reject') return run(() => call(`/cases/${caseId}/radiologist/reject`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Case rejected', true);
     return run(() => call(`/cases/${caseId}/radiologist/complete`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Review sent back to the Mammo Tech', true);
@@ -161,6 +169,12 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
                 {panel ? (
                   <div className="rw-panel">
                     <b>{panelCopy[0]}</b><p>{panelCopy[1]}</p>
+                    {panel === 'escalate' && radiologists.length > 0 && (
+                      <select className="rw-radiologist-select" value={selectedRadiologistId} onChange={(e) => setSelectedRadiologistId(e.target.value)}>
+                        <option value="">Auto-assign (least busy)</option>
+                        {radiologists.map((r) => <option key={r.id} value={r.id}>{r.full_name || r.email}</option>)}
+                      </select>
+                    )}
                     <textarea autoFocus rows={4} value={panelText} onChange={(e) => setPanelText(e.target.value)}
                       placeholder={panelCopy[3] ? 'Required' : 'Optional'} />
                     <div>

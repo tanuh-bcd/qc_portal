@@ -9,7 +9,7 @@ from ..core.email import send_template_email
 from ..models.models import Assignment, DoctorAssessment, Hospital, User
 from ..schemas.schemas import (
     RadiologistCasesResponse, RadiologistCaseItem,
-    MammoTechReviewRequest, MammoTechReviewResponse,
+    MammoTechReviewRequest, MammoTechReviewResponse, RadiologistOption,
 )
 from .auth import get_current_user
 from .admin import _get_role_by_name, RADIOLOGIST_ROLE_NAME, MAMMO_TECH_ROLE_NAME, QC_LOGIN_URL
@@ -145,6 +145,24 @@ def _next_pending_case(app_db: Session, mammo_tech_id: int, exclude_case_id: int
     )
 
 
+@router.get("/available-radiologists", response_model=list[RadiologistOption])
+def get_available_radiologists(
+    app_db: Session = Depends(get_db),
+    current_user: dict = Depends(require_mammo_tech),
+):
+    """Active radiologists at the mammo tech's own hospital, for the
+    'send to' choice when escalating a case."""
+    radiologist_role = _get_role_by_name(app_db, RADIOLOGIST_ROLE_NAME)
+    if not radiologist_role:
+        return []
+    radiologists = app_db.query(User).filter(
+        User.qc_role_id == radiologist_role.qc_id,
+        User.qc_hospital_id == current_user.get("hospital_id"),
+        User.qc_is_active == True,
+    ).order_by(User.qc_full_name).all()
+    return [RadiologistOption(id=u.qc_id, full_name=u.qc_full_name, email=u.qc_email) for u in radiologists]
+
+
 @router.post("/cases/{case_id}/review", response_model=MammoTechReviewResponse)
 def review_case(
     case_id: int,
@@ -179,13 +197,19 @@ def review_case(
     radiologist_role = _get_role_by_name(app_db, RADIOLOGIST_ROLE_NAME)
     available_radiologists = app_db.query(User).filter(
         User.qc_role_id == (radiologist_role.qc_id if radiologist_role else -1),
+        User.qc_hospital_id == current_user.get("hospital_id"),
         User.qc_is_active == True,
     ).all()
     if not available_radiologists:
         # Raised before any commit, so the case stays Pending and this can be retried.
         raise HTTPException(status_code=409, detail="No available Radiologist to assign this case to")
 
-    chosen = random.choice(available_radiologists)
+    if payload.radiologist_id is not None:
+        chosen = next((r for r in available_radiologists if r.qc_id == payload.radiologist_id), None)
+        if not chosen:
+            raise HTTPException(status_code=400, detail="Selected Radiologist is not available at this hospital")
+    else:
+        chosen = random.choice(available_radiologists)
 
     assignment.qc_status = "In-Progress"
 

@@ -38,6 +38,7 @@ class NoteRequest(BaseModel):
 
 class EscalateRequest(BaseModel):
     note: str
+    radiologist_id: Optional[int] = None
 
 
 class CompleteRequest(BaseModel):
@@ -95,6 +96,18 @@ def my_cases(status: Optional[str] = None, db: Session = Depends(get_db), curren
     return _case_rows(db, q.order_by(RetroCase.qc_id).all())
 
 
+@router.get("/available-radiologists")
+def available_radiologists(db: Session = Depends(get_db), current_user: dict = Depends(get_current_user)):
+    """Active radiologists, for the Mammo Tech's 'send to' choice when escalating a case."""
+    _require_role(current_user, ROLE_MAMMO)
+    role = db.query(Role).filter(func.lower(Role.qc_name) == "radiologist").first()
+    if not role:
+        return []
+    people = db.query(User).filter(User.qc_role_id == role.qc_id, User.qc_is_active == True  # noqa: E712
+                                   ).order_by(User.qc_full_name).all()
+    return [{"id": p.qc_id, "full_name": p.qc_full_name, "email": p.qc_email} for p in people]
+
+
 @router.get("/radiologist-cases")
 def radiologist_cases(status: Optional[str] = None, db: Session = Depends(get_db),
                       current_user: dict = Depends(get_current_user)):
@@ -125,7 +138,15 @@ def escalate_case(case_id: int, payload: EscalateRequest, db: Session = Depends(
     _require_role(current_user, ROLE_MAMMO)
     _, a = authorize_case(db, current_user, case_id, write=True)
     note = _clean(payload.note, True, "A note describing the doubt")
-    rad = pick_radiologist(db, a.qc_radiologist_id)
+    if payload.radiologist_id is not None:
+        role = db.query(Role).filter(func.lower(Role.qc_name) == "radiologist").first()
+        rad = db.query(User).filter(User.qc_id == payload.radiologist_id,
+                                     User.qc_role_id == (role.qc_id if role else -1),
+                                     User.qc_is_active == True).first()  # noqa: E712
+        if not rad:
+            raise HTTPException(status_code=400, detail="Selected Radiologist is not available")
+    else:
+        rad = pick_radiologist(db, a.qc_radiologist_id)
     if not rad:
         raise HTTPException(status_code=409, detail="No active Radiologist is available. Ask an admin.")
     now = datetime.datetime.utcnow()
