@@ -54,6 +54,7 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
   const [opacity, setOpacity] = useState(0.55);
   const [color, setColor] = useState(SWATCHES[0][1]);
   const [showRef, setShowRef] = useState(true);
+  const [hiddenMaskViews, setHiddenMaskViews] = useState(() => new Set());   // per-view: mask hidden for reference, not per box
   const [markColor, setMarkColor] = useState(MARK_COLORS[0]);
   const [markWidth, setMarkWidth] = useState(4);
   const [over, setOver] = useState(-1);
@@ -65,6 +66,11 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
   const handle = () => (activeView ? refs.current[active] : null);
   const savedViews = useMemo(() => new Set(masks.filter((m) => m.role === role).map((m) => m.view)), [masks, role]);
   const onStatus = useCallback((view, s) => setStatus((p) => ({ ...p, [view]: { ...(p[view] || {}), ...s } })), []);
+  const toggleMaskHidden = (view) => setHiddenMaskViews((prev) => {
+    const next = new Set(prev);
+    if (next.has(view)) next.delete(view); else next.add(view);
+    return next;
+  });
 
   const dirtyViews = () => slots.slice(0, 4).filter((v, i) => v && refs.current[i]?.isDirty && refs.current[i].isDirty());
   const placeView = (slot, view) => {
@@ -256,7 +262,7 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
                 {v ? (
                   <>
                     <SegViewport key={v} ref={(h) => { refs.current[i] = h; }} caseId={caseId} caseCode={caseCode} file={byView[v]} view={v} masks={masks} role={role}
-                      canEdit={canEdit} author={author} myMarks={shapesFor(v, true)} otherMarks={shapesFor(v, false)} markColor={markColor} markWidth={markWidth} tool={tool} mode={mode} brush={brush} opacity={opacity} growPct={growPct} color={color} showRef={showRef}
+                      canEdit={canEdit} author={author} myMarks={shapesFor(v, true)} otherMarks={shapesFor(v, false)} markColor={markColor} markWidth={markWidth} tool={tool} mode={mode} brush={brush} opacity={opacity} growPct={growPct} color={color} showRef={showRef} showMine={!hiddenMaskViews.has(v)}
                       active={active === i} onActivate={() => setActive(i)} onStatus={onStatus} onSaved={onSaved} onError={onError} />
                     {layout > 1 && <button className="seg-box-x" onClick={() => closeSlot(i)} title="Remove this view from the box">×</button>}
                   </>
@@ -274,6 +280,12 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
             <>
               {!isRad && (<>
               <span className="seg-area">{st.area ? 'Mask drawn' : 'No mask yet'}</span>
+              {(st.area || savedViews.has(activeView)) && (
+                <button className={hiddenMaskViews.has(activeView) ? '' : 'on'} onClick={() => toggleMaskHidden(activeView)}
+                  title={`Hide the ${activeView} mask to see the mammogram underneath, for reference. Only affects this view; it stays saved either way.`}>
+                  {hiddenMaskViews.has(activeView) ? 'Show mask' : 'Hide mask'}
+                </button>
+              )}
               {drawing && (
                 <>
                   <button className="on" disabled={!(st.points >= 3)} onClick={() => handle()?.finish()} title="Close the outline and fill it (Enter)">Complete</button>

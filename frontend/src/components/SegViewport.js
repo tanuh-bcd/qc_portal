@@ -35,7 +35,7 @@ const fetchMask = async (caseId, maskId, W, H) => {
  * One image box of the segmentation workspace. It owns the pixels, the mask and the zoom/pan of ONE view.
  * Tool choices come from the parent; the parent drives it through the ref handle (undo, finish, clear, save...).
  */
-const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, canEdit, tool, mode, brush, opacity, growPct, color, markColor, markWidth, author, myMarks, otherMarks, showRef, active, onActivate, onStatus, onSaved, onError }, handle) => {
+const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, canEdit, tool, mode, brush, opacity, growPct, color, markColor, markWidth, author, myMarks, otherMarks, showRef, showMine, active, onActivate, onStatus, onSaved, onError }, handle) => {
   const [loading, setLoading] = useState(null);
   const [info, setInfo] = useState({});
   const [ready, setReady] = useState(0);
@@ -60,7 +60,7 @@ const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, can
 
   const size = file ? imageSize(file) : null;
   const refRole = role === 'radiologist' ? 'mammo_tech' : 'radiologist';
-  optsRef.current = { tool, mode, brush, opacity, showRef, growPct, canEdit, color, markColor, markWidth, author };
+  optsRef.current = { tool, mode, brush, opacity, showRef, showMine, growPct, canEdit, color, markColor, markWidth, author };
   const isMark = (t) => t === 'markpen' || t === 'markcircle' || t === 'markarrow';
 
   const emit = useCallback((patch) => {
@@ -146,7 +146,7 @@ const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, can
     if (!idataRef.current || idataRef.current.width !== w || idataRef.current.height !== h) idataRef.current = ctx.createImageData(w, h);
     renderViewport({
       buf: new Uint32Array(idataRef.current.data.buffer), outW: w, outH: h, mips: img.mips, lut: lutRef.current, W: img.W, H: img.H,
-      view: viewRef.current, mask: storeRef.current.data, ref: o.showRef ? refMaskRef.current : null, preview: previewRef.current, alpha: o.opacity, color: o.color,
+      view: viewRef.current, mask: o.showMine !== false ? storeRef.current.data : null, ref: o.showRef ? refMaskRef.current : null, preview: previewRef.current, alpha: o.opacity, color: o.color,
     });
     ctx.putImageData(idataRef.current, 0, 0);
     drawOverlay();
@@ -154,7 +154,7 @@ const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, can
 
   const invalidate = useCallback(() => { if (!frameRef.current) frameRef.current = requestAnimationFrame(draw); }, [draw]);
   useEffect(() => () => { cancelAnimationFrame(frameRef.current); clearTimeout(infoTimer.current); }, []);
-  useEffect(() => { invalidate(); }, [opacity, showRef, tool, mode, brush, color, otherMarks, invalidate]);
+  useEffect(() => { invalidate(); }, [opacity, showRef, showMine, tool, mode, brush, color, otherMarks, invalidate]);
 
   // ---- zoom / pan -------------------------------------------------------------------------------------------------
   const fitView = useCallback(() => {
