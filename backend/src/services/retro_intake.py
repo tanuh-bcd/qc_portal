@@ -42,7 +42,10 @@ REPORT_EXTENSIONS = {".pdf", ".json"}
 # Digital mammography image storage (presentation / processing).
 DR_SOP_CLASSES = {"1.2.840.10008.5.1.4.1.1.1.2", "1.2.840.10008.5.1.4.1.1.1.2.1"}
 MAX_UNZIPPED_BYTES = 40 * 1024 ** 3
-NON_DR_TOKENS = ("tomo", "dbt", "synthetic", "s-view", "c-view")
+# Models the supplier confirmed are flat-panel DR even though their DICOM header says DetectorType=STORAGE
+# (Fujifilm Amulet Innovality). Upper-case; matched against ManufacturerModelName.
+DR_MODELS_TAGGED_STORAGE = {"FDR-3000AWS"}
+NON_DR_TOKENS =("tomo", "dbt", "synthetic", "s-view", "c-view")
 # Direct identifiers never copied into the header cache shown to admins.
 PHI_KEYWORDS = {
     "PatientName", "PatientBirthDate", "PatientAddress", "PatientTelephoneNumbers",
@@ -319,7 +322,11 @@ class DicomInfo:
     @property
     def is_cr(self) -> bool:
         """Computed radiography. CR readers such as the Agfa DX-M write the digital-mammography SOP class, so the SOP class cannot be trusted: a storage-phosphor detector, or any Agfa equipment (not accepted for this study), is treated as CR."""
-        return self.detector_type.upper() == "STORAGE" or "agfa" in self.manufacturer.lower()
+        if "agfa" in self.manufacturer.lower():
+            return True
+        if self.model.strip().upper() in DR_MODELS_TAGGED_STORAGE:
+            return False
+        return self.detector_type.upper() == "STORAGE"
 
     @property
     def is_dr(self) -> bool:
