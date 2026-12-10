@@ -102,6 +102,19 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
 
   const selectTool = (id) => { handle()?.cancel(); setTool((cur) => (cur === id && id !== 'pan' ? 'pan' : id)); };   // clicking the chosen tool again puts it down
   const confirmClear = () => { if (window.confirm(`Erase the whole ${activeView} mask? You can still press Undo, and nothing changes on the server until you Save.`)) handle()?.clearMask(); };
+  const [deleting, setDeleting] = useState(false);
+  const deleteSaved = async () => {
+    const v = activeView;
+    if (!window.confirm(`Delete the saved ${v} mask? Use this when there is no lesion to segment on ${v}. The mask is removed from the case and will not go to the admin. This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API}/cases/${caseId}/masks/view/${v}`, { method: 'DELETE', headers: auth() });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Could not delete the mask');
+      handle()?.discardSaved();
+      onSaved && onSaved();
+    } catch (e) { onError && onError(e.message); }
+    setDeleting(false);
+  };
   const confirmCopy = () => { if (st.area && !window.confirm('Replace your current mask with the Mammo Tech mask? You can Undo.')) return; handle()?.copyRef(); };
 
   // free-hand marks save themselves a moment after each change
@@ -312,6 +325,10 @@ const SegmentationEditor = ({ caseId, caseCode, files, masks, role, canEdit, aut
               <button onClick={() => handle()?.undo()} title="Ctrl+Z">Undo</button>
               <button onClick={() => handle()?.redo()} title="Ctrl+Shift+Z">Redo</button>
               <button className="danger" disabled={!st.area} onClick={confirmClear} title="Erase everything drawn on this view">Clear mask</button>
+              {canEdit && savedViews.has(activeView) && (
+                <button className="danger" disabled={deleting || st.saving} onClick={deleteSaved}
+                  title={`Remove the saved ${activeView} mask from the case, e.g. if there is no lesion on this view`}>{deleting ? 'Deleting…' : 'Delete saved mask'}</button>
+              )}
               <button className="seg-save" disabled={st.saving || !st.dirty || !st.loaded} onClick={() => handle()?.save()}>
                 {st.saving ? 'Saving…' : st.dirty || !activeView ? `Save ${activeView || ''} mask` : savedViews.has(activeView) || st.saved ? `${activeView} saved ✓` : `Save ${activeView} mask`}
               </button>

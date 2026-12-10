@@ -324,6 +324,8 @@ const SegViewport = forwardRef(({ caseId, caseCode, file, view, masks, role, can
   useImperativeHandle(handle, () => ({
     undoMark, clearMarks, getMarks: () => marksRef.current, setMarks: (m) => { marksRef.current = m || []; pushMarks(); invalidate(); },
     undo, redo, finish, cancel: cancelPending, removePoint, clearMask, copyRef, save, applyPreset, fit: fitView,
+    // the saved mask was deleted on the server: empty the canvas and treat that as the saved state
+    discardSaved: () => { const s = storeRef.current; if (!s) return; cancelPending(); s.clear(); savedVersion.current = s.version; emit({ dirty: false, saved: false, area: 0, message: `${view} mask deleted` }); invalidate(); },
     zoomBy: (f) => zoomAt(sizeRef.current.w / 2, sizeRef.current.h / 2, f), zoomTo, setSpace: (v) => { spaceRef.current = v; },
     zoomOneToOne: () => { const m = mouseRef.current; if (m.inside) { viewRef.current = { scale: 1, tx: m.x - m.ix, ty: m.y - m.iy }; setInfo((i) => ({ ...i, zoom: 1 })); invalidate(); } else zoomTo(1); },
     setCustomWindow: (center, width) => setWindow({ center, width: Math.max(2, width) }, 'custom', winRef.current.invert),

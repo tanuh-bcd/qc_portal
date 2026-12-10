@@ -19,6 +19,36 @@ const call = async (path, options = {}) => {
   return body;
 };
 
+// ---------------------------------------------------------------- full-screen report
+const ZOOMS = [50, 75, 100, 125, 150, 200, 300];
+const ReportFullscreen = ({ file, caseCode, onClose }) => {
+  const [zoom, setZoom] = useState(100);
+  const i = ZOOMS.indexOf(zoom);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      else if (e.key === '+' || e.key === '=') setZoom((z) => ZOOMS[Math.min(ZOOMS.indexOf(z) + 1, ZOOMS.length - 1)]);
+      else if (e.key === '-') setZoom((z) => ZOOMS[Math.max(ZOOMS.indexOf(z) - 1, 0)]);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  return (
+    <div className="rw-fs" role="dialog" aria-modal="true" aria-label="Report, full screen">
+      <div className="rw-fs-bar">
+        <b>{caseCode} · {file?.filename || 'Report'}</b>
+        <div className="rw-fs-tools">
+          <button className="rw-btn ghost" disabled={i <= 0} onClick={() => setZoom(ZOOMS[i - 1])} title="Zoom out (−)">−</button>
+          <button className="rw-btn ghost" onClick={() => setZoom(100)} title="Reset zoom">{zoom}%</button>
+          <button className="rw-btn ghost" disabled={i >= ZOOMS.length - 1} onClick={() => setZoom(ZOOMS[i + 1])} title="Zoom in (+)">+</button>
+          <button className="rw-btn" onClick={onClose} title="Close (Esc)">Close ×</button>
+        </div>
+      </div>
+      <div className="rw-fs-body"><ReportPane file={file} zoom={zoom} /></div>
+    </div>
+  );
+};
+
 // ---------------------------------------------------------------- workspace
 const Workspace = ({ caseId, role, onClose, onChanged }) => {
   const isRad = role === 'radiologist';
@@ -33,6 +63,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
   const [sideOpen, setSideOpen] = useState(() => { try { return localStorage.getItem('retro_side_open') !== '0'; } catch { return true; } });
   const toggleSide = (open) => { setSideOpen(open); try { localStorage.setItem('retro_side_open', open ? '1' : '0'); } catch { /* storage unavailable */ } };
   const [report, setReport] = useState(null);
+  const [reportFull, setReportFull] = useState(false);
   const [radiologists, setRadiologists] = useState([]);
   const [selectedRadiologistId, setSelectedRadiologistId] = useState('');
 
@@ -59,16 +90,25 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
   }, [caseId]); // eslint-disable-line
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && !['TEXTAREA', 'INPUT'].includes(e.target.tagName) && !panel && onClose();
+    const onKey = (e) => e.key === 'Escape' && !['TEXTAREA', 'INPUT'].includes(e.target.tagName) && !panel && !reportFull && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, panel]);
+  }, [onClose, panel, reportFull]);
 
   const reports = useMemo(() => (data?.files || []).filter((f) => f.kind === 'report'), [data]);
   useEffect(() => { if (reports.length && !report) setReport(reports.find((r) => r.filename.toLowerCase().endsWith('.pdf')) || reports[0]); }, [reports, report]);
 
   const open = data && (isRad ? ['with_radiologist', 'radiologist_in_progress'] : ['awaiting', 'in_progress']).includes(data.status);
   const myViews = (data?.masks || []).filter((m) => m.role === role).map((m) => m.view);
+  // review step: the latest saved mask per view; a tick is tied to that mask's id, so re-saving a view clears its tick
+  const latestMasks = useMemo(() => {
+    const by = {};
+    (data?.masks || []).filter((m) => m.role === role).forEach((m) => { if (!by[m.view] || m.version > by[m.view].version) by[m.view] = m; });
+    return Object.values(by).sort((x, y) => x.view.localeCompare(y.view));
+  }, [data, role]);
+  const [checked, setChecked] = useState(() => new Set());
+  const toggleChecked = (id) => setChecked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allChecked = latestMasks.length > 0 && latestMasks.every((m) => checked.has(m.id));
   const a = data?.assignment;
 
   const run = async (fn, okMsg, close) => {
@@ -86,14 +126,14 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
 
   const submitPanel = () => {
     if (panel === 'escalate') return run(() => call(`/cases/${caseId}/escalate`, { method: 'POST', body: JSON.stringify({ note: panelText, radiologist_id: selectedRadiologistId ? Number(selectedRadiologistId) : null }) }), 'Sent to a Radiologist', true);
-    if (panel === 'finish') return run(() => call(`/cases/${caseId}/complete`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Segmentation finished', true);
+    if (panel === 'finish') return run(() => call(`/cases/${caseId}/complete`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Submitted to admin', true);
     if (panel === 'reject') return run(() => call(`/cases/${caseId}/radiologist/reject`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Case rejected', true);
     return run(() => call(`/cases/${caseId}/radiologist/complete`, { method: 'POST', body: JSON.stringify({ note: panelText }) }), 'Review sent back to the Mammo Tech', true);
   };
 
   const panelCopy = {
     escalate: ['Not sure it is a lesion?', 'Describe what you are unsure about. Your free-hand marks go with it. The Radiologist replies with marks and a note, and the case returns to you.', 'Send to Radiologist', true],
-    finish: ['Finish segmentation', 'This marks the case Segmented and tells the admin the annotation is done. Add a closing note if you like.', 'Finish', false],
+    finish: ['Review your masks', 'Check each saved mask on the images. If one is wrong, fix it in the editor and save it again — the case stays open while you review. Only the views you saved a mask for are listed; views you did not annotate are not needed. When each saved mask is right, tick it and submit. Submitting marks the case Segmented and sends it to the admin.', 'Submit to admin', false],
     reject: ['Reject this case — no lesion', 'Confirm there is no lesion to segment. The case leaves both work lists and goes to the admin as Rejected by Radiologist. It does not return to the Mammo Tech. Give your reason.', 'Reject case', true],
     complete: ['Complete your review', 'Say where the lesion is and what the Mammo Tech should do. Your free-hand marks go with this note. The case returns to them to segment.', 'Return to Mammo Tech', true],
   }[panel] || [];
@@ -115,6 +155,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
         </header>
         {error && <div className="rcv-empty err">{error}</div>}
         {!data && !error && <div className="rcv-empty"><i className="rcv-spin dark" />Opening case…</div>}
+        {data && reportFull && report && <ReportFullscreen file={report} caseCode={data.case_code} onClose={() => setReportFull(false)} />}
         {data && (
           <div className={`rw-body ${sideOpen ? '' : 'closed'}`}>
             <div className="rw-editor">
@@ -159,6 +200,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
                   <>
                     <div className="rcv-seg" style={{ marginBottom: 8, display: 'flex', gap: 6 }}>
                       {reports.map((r) => <button key={r.id} className={`rw-pill ${report?.id === r.id ? 'on' : ''}`} onClick={() => setReport(r)}>{r.filename.toLowerCase().endsWith('.pdf') ? 'PDF report' : 'JSON'}</button>)}
+                      {report && <button className="rw-pill" style={{ marginLeft: 'auto' }} title="Open the report full screen, with zoom" onClick={() => setReportFull(true)}>⛶ Full screen</button>}
                     </div>
                     <div className="rw-report"><ReportPane file={report} /></div>
                   </>
@@ -175,11 +217,24 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
                         {radiologists.map((r) => <option key={r.id} value={r.id}>{r.full_name || r.email}</option>)}
                       </select>
                     )}
-                    <textarea autoFocus rows={4} value={panelText} onChange={(e) => setPanelText(e.target.value)}
+                    {panel === 'finish' && (
+                      <div className="rw-review">
+                        <p className="rw-hint" style={{ margin: 0 }}>Masks you saved: {latestMasks.length} view{latestMasks.length === 1 ? '' : 's'} ({latestMasks.map((m) => m.view).join(', ')})</p>
+                        {latestMasks.map((m) => (
+                          <label key={m.id} className="rw-review-item">
+                            <input type="checkbox" checked={checked.has(m.id)} onChange={() => toggleChecked(m.id)} />
+                            <span><b>{m.view}</b> — mask v{m.version} looks correct</span>
+                          </label>
+                        ))}
+                        {latestMasks.length === 0 && <p className="rw-error" style={{ margin: 0 }}>No saved masks left. Save a mask, or send the case to a Radiologist if you are unsure.</p>}
+                        {latestMasks.length > 0 && !allChecked && <p className="rw-hint">Tick each saved mask to enable Submit. Re-saving a mask clears its tick so you check it again.</p>}
+                      </div>
+                    )}
+                    <textarea autoFocus={panel !== 'finish'} rows={4} value={panelText} onChange={(e) => setPanelText(e.target.value)}
                       placeholder={panelCopy[3] ? 'Required' : 'Optional'} />
                     <div>
-                      <button className="rw-btn ghost" onClick={() => setPanel(null)}>Cancel</button>
-                      <button className="rw-btn" disabled={busy || (panelCopy[3] && !panelText.trim())} onClick={submitPanel}>{busy ? 'Working…' : panelCopy[2]}</button>
+                      <button className="rw-btn ghost" onClick={() => setPanel(null)}>{panel === 'finish' ? 'Back to editing' : 'Cancel'}</button>
+                      <button className="rw-btn" disabled={busy || (panelCopy[3] && !panelText.trim()) || (panel === 'finish' && !allChecked)} onClick={submitPanel}>{busy ? 'Working…' : panelCopy[2]}</button>
                     </div>
                   </div>
                 ) : !open ? (
@@ -192,7 +247,7 @@ const Workspace = ({ caseId, role, onClose, onChanged }) => {
                 ) : (
                   <>
                     <button className="rw-btn warn" onClick={() => setPanel('escalate')}>Not sure — send to Radiologist</button>
-                    <button className="rw-btn big" disabled={!myViews.length} title={myViews.length ? '' : 'Save at least one mask first'} onClick={() => setPanel('finish')}>
+                    <button className="rw-btn big" disabled={!myViews.length} title={myViews.length ? '' : 'Save at least one mask first'} onClick={() => { setChecked(new Set()); setPanel('finish'); }}>
                       Finish segmentation{myViews.length ? ` (${new Set(myViews).size} view${new Set(myViews).size > 1 ? 's' : ''})` : ''}
                     </button>
                   </>
