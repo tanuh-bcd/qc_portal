@@ -356,6 +356,33 @@ async def upload_mask(case_id: int, view: str = Form(...), file: UploadFile = Fi
     return progress_for_cases(db, [case_id])[case_id]
 
 
+@router.delete("/cases/{case_id}/masks/view/{view}")
+def delete_view_mask(case_id: int, view: str, db: Session = Depends(get_db), current_user: dict = Depends(get_current_user)):
+    """Mammo Tech withdraws the mask saved for one view (e.g. on a second look there is no lesion there).
+
+    Removes every saved version of that view's Mammo Tech mask, files first, so a storage failure changes nothing.
+    Only while the case is still open for the Mammo Tech; a submitted case cannot be changed.
+    """
+    _require_role(current_user, ROLE_MAMMO)
+    authorize_case(db, current_user, case_id, write=True)
+    view = view.upper()
+    if view not in intake.STANDARD_VIEWS:
+        raise HTTPException(status_code=400, detail="view must be one of LCC, LMLO, RCC, RMLO")
+    masks = db.query(RetroMask).filter(RetroMask.qc_case_id == case_id, RetroMask.qc_role == ROLE_MAMMO,
+                                       RetroMask.qc_view == view).all()
+    if not masks:
+        raise HTTPException(status_code=404, detail=f"No saved mask for {view}")
+    try:
+        intake.delete_blobs([m.qc_gcs_path for m in masks])
+    except Exception:
+        logger.exception("Could not delete mask files for case %s view %s", case_id, view)
+        raise HTTPException(status_code=500, detail="Could not remove the mask from storage. Nothing was deleted; try again.")
+    for m in masks:
+        db.delete(m)
+    db.commit()
+    return progress_for_cases(db, [case_id])[case_id]
+
+
 @router.get("/cases/{case_id}/masks/{mask_id}/data")
 def mask_data(case_id: int, mask_id: int, db: Session = Depends(get_db), current_user: dict = Depends(any_role)):
     """Mask bytes for the in-browser editor (no file download). Assignees see their own work and the other role's."""

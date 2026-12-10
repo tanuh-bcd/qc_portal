@@ -170,6 +170,32 @@ def test_complete_needs_a_mask(client, env):
     assert client.post(f"{B}/cases/{c}/complete", json={}, headers=mt).status_code == 400
 
 
+def test_mammo_tech_can_delete_a_saved_view_mask(client, env, monkeypatch):
+    ids, _ = env
+    deleted = []
+    monkeypatch.setattr(intake, "delete_blobs", lambda urls: deleted.extend(urls))
+    admin, mt, rad = token("admin@test.com", "Admin"), token("mammotech@test.com", "Mammo Tech"), token("radiologist@test.com", "Radiologist")
+    c = ids[0]
+    client.post(f"{B}/assign", json={"mammo_tech_id": uid("mammotech@test.com"), "from_case": c, "to_case": c}, headers=admin)
+    mask = {"file": ("m.nii.gz", nifti_gz(5, 6))}
+    assert client.post(f"{B}/cases/{c}/masks", data={"view": "LCC"}, files=mask, headers=mt).status_code == 200
+    assert client.post(f"{B}/cases/{c}/masks", data={"view": "LCC"}, files={"file": ("m.nii.gz", nifti_gz(5, 6))}, headers=mt).status_code == 200
+
+    assert client.delete(f"{B}/cases/{c}/masks/view/LCC", headers=admin).status_code == 403
+    assert client.delete(f"{B}/cases/{c}/masks/view/LCC", headers=rad).status_code == 403
+    assert client.delete(f"{B}/cases/{c}/masks/view/XYZ", headers=mt).status_code == 400
+    assert client.delete(f"{B}/cases/{c}/masks/view/RMLO", headers=mt).status_code == 404
+    assert client.delete(f"{B}/cases/{c}/masks/view/lcc", headers=mt).status_code == 200
+    assert len(deleted) == 2                                                     # both saved versions are removed
+    assert client.get(f"{B}/cases/{c}", headers=mt).json()["masks"] == []
+    assert client.post(f"{B}/cases/{c}/complete", json={}, headers=mt).status_code == 400   # nothing left to submit
+
+    # a submitted case is locked
+    client.post(f"{B}/cases/{c}/masks", data={"view": "LCC"}, files={"file": ("m.nii.gz", nifti_gz(5, 6))}, headers=mt)
+    assert client.post(f"{B}/cases/{c}/complete", json={}, headers=mt).status_code == 200
+    assert client.delete(f"{B}/cases/{c}/masks/view/LCC", headers=mt).status_code == 409
+
+
 def test_permissions(client, env):
     ids, _ = env
     admin, mt, rad = token("admin@test.com", "Admin"), token("mammotech@test.com", "Mammo Tech"), token("radiologist@test.com", "Radiologist")

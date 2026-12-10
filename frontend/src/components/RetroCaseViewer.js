@@ -117,7 +117,8 @@ const Viewport = ({ file, label, tone, invert, resetKey, selected, onSelect, cas
   );
 };
 
-export const ReportPane = ({ file }) => {
+// zoom is a percentage; the PDF viewer reads it from the #zoom fragment, so the iframe is remounted when it changes
+export const ReportPane = ({ file, zoom = null }) => {
   const { url, error, loading, text } = useBlobUrl(file ? `/files/${file.id}/content` : null);
   if (!file) return <div className="rcv-empty">No report stored for this case</div>;
   if (loading) return <div className="rcv-empty"><i className="rcv-spin dark" />Loading report…</div>;
@@ -125,9 +126,10 @@ export const ReportPane = ({ file }) => {
   if (file.filename.toLowerCase().endsWith('.json')) {
     let pretty = text;
     try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* show raw */ }
-    return <pre className="rcv-json">{pretty}</pre>;
+    return <pre className="rcv-json" style={zoom ? { fontSize: `${(12 * zoom) / 100}px` } : undefined}>{pretty}</pre>;
   }
-  return <iframe className="rcv-pdf" title="Radiology report" src={url} />;
+  const src = zoom ? `${url}#zoom=${zoom}` : url;
+  return <iframe key={src} className="rcv-pdf" title="Radiology report" src={src} />;
 };
 
 export const fmtDate = (v) => (v ? new Date(v.endsWith('Z') ? v : `${v}Z`).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
